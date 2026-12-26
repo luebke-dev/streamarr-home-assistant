@@ -1,0 +1,13 @@
+transfer_playback:
+  target:
+    entity:
+      integration: streamarr
+      domain: media_player
+  fields:
+    destination:
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: streamarr
+              domain: media_player

@@ -1,0 +1,121 @@
+{
+  "title": "Streamarr",
+  "common": {
+    "continue": "Continue",
+    "favorites": "Favourites",
+    "lists": "My lists",
+    "local": "On the server",
+    "more": "Next page"
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Streamarr",
+        "description": "People with access to these entities can see your titles and use the enabled controls. Home Assistant may keep a history of these states.",
+        "data": {
+          "url": "Streamarr HTTPS address",
+          "api_key": "Personal MCP key",
+          "certificate_sha256": "Certificate fingerprint (SHA-256, optional)"
+        },
+        "data_description": {
+          "url": "Use the server address or the complete MCP endpoint ending in /api/mcp.",
+          "api_key": "Create a key with Activity in your Streamarr settings. Remote control enables playback commands. Game sessions adds a read-only sensor but also grants the key permission to start and stop games in Streamarr.",
+          "certificate_sha256": "Leave empty for normal HTTPS verification. For a private certificate, enter the independently verified SHA-256 fingerprint of the server certificate. Update it after renewal."
+        }
+      },
+      "reconfigure": {
+        "title": "Update Streamarr",
+        "description": "Enter a key for the same account on {server}.",
+        "data": {
+          "api_key": "Personal MCP key",
+          "certificate_sha256": "Certificate fingerprint (SHA-256, optional)"
+        },
+        "data_description": {
+          "api_key": "Create a key with Activity in your Streamarr settings. Remote control enables playback commands. Game sessions adds a read-only sensor but also grants the key permission to start and stop games in Streamarr.",
+          "certificate_sha256": "Leave empty for normal HTTPS verification. For a private certificate, enter the independently verified SHA-256 fingerprint of the server certificate. Update it after renewal."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect Streamarr",
+        "description": "Streamarr needs a valid key for your account on {server}.",
+        "data": {
+          "api_key": "Personal MCP key",
+          "certificate_sha256": "Certificate fingerprint (SHA-256, optional)"
+        },
+        "data_description": {
+          "api_key": "Create a key with Activity in your Streamarr settings. Remote control enables playback commands. Game sessions adds a read-only sensor but also grants the key permission to start and stop games in Streamarr.",
+          "certificate_sha256": "Leave empty for normal HTTPS verification. For a private certificate, enter the independently verified SHA-256 fingerprint of the server certificate. Update it after renewal."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the Streamarr MCP service. Check the address and whether MCP access is enabled.",
+      "invalid_url": "Use an HTTPS address without credentials or query parameters.",
+      "bad_fingerprint": "Enter the full SHA-256 fingerprint with 64 hexadecimal digits.",
+      "invalid_auth": "Invalid or revoked MCP key.",
+      "missing_activity": "This key needs access to Activity and your personal devices.",
+      "certificate": "Check your Streamarr certificate. For a private certificate, verify its fingerprint independently before entering it here."
+    },
+    "abort": {
+      "already_configured": "This Streamarr server is already configured.",
+      "reauth_successful": "Streamarr is connected again.",
+      "reconfigure_successful": "Streamarr settings updated."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "game_sessions": {
+        "name": "Streamarr game sessions",
+        "state_attributes": {
+          "active": {
+            "name": "Active"
+          },
+          "parked": {
+            "name": "Parked"
+          },
+          "sessions": {
+            "name": "Games"
+          }
+        }
+      }
+    }
+  },
+  "services": {
+    "transfer_playback": {
+      "name": "Transfer playback",
+      "description": "Hand off playback from the playing Streamarr device to another online device on the same account.",
+      "fields": {
+        "destination": {
+          "name": "Destination player",
+          "description": "Select another Streamarr media player."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "certificate": {
+      "message": "Check your Streamarr certificate. For a private certificate, verify its fingerprint independently before entering it here."
+    },
+    "offline": {
+      "message": "This player is offline."
+    },
+    "unsupported": {
+      "message": "This device or key does not support this action."
+    },
+    "invalid_position": {
+      "message": "Choose a valid playback position in seconds."
+    },
+    "invalid_volume": {
+      "message": "Enter a volume between 0 and 1."
+    },
+    "invalid_media": {
+      "message": "Choose an item from the Streamarr media browser."
+    },
+    "command_failed": {
+      "message": "The command failed. Check device availability, permissions and local media files."
+    },
+    "invalid_transfer": {
+      "message": "Choose an active source and a different online Streamarr player on the same account."
+    }
+  }
+}
