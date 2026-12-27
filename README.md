@@ -46,6 +46,10 @@ Each device becomes a `media_player`. An online player with no current media is 
 - Use `streamarr.transfer_playback` to continue a playing movie, episode, song or audiobook on another online player of the same account. You need control of both players. Streamarr waits for the destination to confirm playback before pausing the source. Update both apps to transfer the live audiobook chapter or music queue.
 - For dashboards and state triggers, use the standard player states or the optional **Streamarr game sessions** sensor. The sensor value includes parked games. Its attributes are `active`, `parked` and `sessions`.
 
+### Audiobooks
+
+Use `media_content_type: audiobook` to trigger a bedtime routine without triggering it for songs. When you transfer a playing audiobook, Streamarr carries the current chapter and position to the destination. The source pauses once playback starts there.
+
 ### Cover art and music
 
 Home Assistant fetches artwork from Streamarr and serves it through its own media player image proxy. If a song or episode has no cover, Streamarr looks for a visible parent cover. No Streamarr credential appears in an image URL.

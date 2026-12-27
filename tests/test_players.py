@@ -66,10 +66,19 @@ async def test_playback_and_controls(hass, api):
     assert len(writes(api)) == 9
 
 
-@pytest.mark.parametrize("kind", ["EPISODES", "BOOKS", "SONGS"])
-async def test_transfer(hass, api, kind):
+@pytest.mark.parametrize(
+    ("kind", "reported"),
+    [
+        ("EPISODES", "episode"),
+        ("BOOKS", "audiobook"),
+        ("AUDIOBOOK_CHAPTERS", "audiobook"),
+        ("SONGS", "track"),
+    ],
+)
+async def test_transfer(hass, api, kind, reported):
     api.playbacks[0]["media_type"] = kind
     entry = await configure(hass, api)
+    assert hass.states.get(PLAYER).attributes["media_content_type"] == reported
     integration = await loader.async_get_integration(hass, "streamarr")
     descriptions = await hass.async_add_executor_job(_load_services_file, integration)
     assert "destination" in descriptions["transfer_playback"]["fields"]

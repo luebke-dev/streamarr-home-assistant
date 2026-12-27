@@ -139,6 +139,10 @@ class StreamarrPlayer(CoordinatorEntity[StreamarrCoordinator], MediaPlayerEntity
     @property
     def media_content_type(self) -> MediaType | str | None:
         kind = self._device.get("current_media_type")
+        # Only the audio player broadcasts a book session. The library browser
+        # can also show ebooks, so keep this distinction on the active player.
+        if kind in {"BOOKS", "AUDIOBOOK_CHAPTERS"}:
+            return "audiobook"
         return content_type(kind) if kind else None
 
     @property
