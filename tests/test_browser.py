@@ -7,6 +7,12 @@ from . import configure, service
 from .conftest import ITEM, LIST
 
 
+def latest_browse(api):
+    return next(
+        row for row in reversed(api.calls) if row[0] not in {"/devices/me", "/coordinator/sessions"}
+    )
+
+
 async def test_navigation(hass, api):
     await configure(hass, api)
     root = await service(hass, "browse_media")
@@ -18,20 +24,29 @@ async def test_navigation(hass, api):
         "On the server",
     }
     for key, tool in (
-        ("favorites", "my_favorites"),
-        ("local", "local_titles"),
-        ("continue", "continue_watching"),
+        ("favorites", "/favorites"),
+        ("local", "/media"),
+        ("continue", "/viewing-history/continue-watching"),
     ):
         page = await service(hass, "browse_media", media_content_id=key)
         assert page.children[0].can_play
         assert page.children[0].media_content_id == ITEM
-        assert api.calls[-1] == (tool, {"limit": 25, **({} if key == "continue" else {"page": 1})})
+        assert latest_browse(api) == (
+            tool,
+            {"limit": 25}
+            if key == "continue"
+            else {
+                "per_page": 25,
+                "page": 1,
+                **({"availability": "local"} if key == "local" else {}),
+            },
+        )
     page = await service(hass, "browse_media", media_content_id="lists")
     playlist = page.children[0]
     assert playlist.can_expand and playlist.can_play
     assert playlist.media_content_id == "playlist:" + LIST
     await service(hass, "browse_media", media_content_id=playlist.media_content_id)
-    assert api.calls[-1] == ("list_entries", {"list_guid": LIST, "limit": 25, "page": 1})
+    assert latest_browse(api) == (f"/lists/{LIST}/items", {"per_page": 25, "page": 1})
     api.rows = [{"guid": ITEM, "title": "Show", "media_type": "SHOWS"}] * 27
     first = await service(hass, "browse_media", media_content_id="favorites")
     assert first.children[0].can_expand
@@ -41,7 +56,17 @@ async def test_navigation(hass, api):
     )
     assert len(second.children) == 2
     await service(hass, "browse_media", media_content_id=second.children[0].media_content_id)
-    assert api.calls[-1] == ("browse_children", {"guid": ITEM, "limit": 25, "page": 1})
+    assert latest_browse(api) == (
+        "/media",
+        {
+            "per_page": 25,
+            "page": 1,
+            "parent_guid": ITEM,
+            "include_children": "true",
+            "order_by": "sequence_number",
+            "order_desc": "false",
+        },
+    )
     hass.config.language = "de"
     root = await service(hass, "browse_media")
     assert root.children[0].title == "Weitermachen"
@@ -54,23 +79,34 @@ async def test_search_and_local_availability(hass, api):
                 "guid": ITEM,
                 "title": "Test song",
                 "media_type": "SONGS",
-                "availability": "available",
+                "availability_status": "available",
                 "url": "https://example.org",
             },
             {
                 "guid": ITEM,
                 "title": "Unavailable",
                 "media_type": "MOVIES",
-                "availability": "downloadable",
+                "availability_status": "downloadable",
             },
-            {"guid": ITEM, "title": "Game", "media_type": "GAMES", "availability": "available"},
+            {
+                "guid": ITEM,
+                "title": "Game",
+                "media_type": "GAMES",
+                "availability_status": "available",
+            },
         ]
     )
     await configure(hass, api)
     result = await service(hass, "search_media", search_query=" Test ")
-    assert api.calls[-1] == (
-        "search_library",
-        {"query": "Test", "page": 1, "limit": 25, "availability": "local"},
+    assert latest_browse(api) == (
+        "/media",
+        {
+            "search_term": "Test",
+            "page": 1,
+            "per_page": 25,
+            "include_children": "true",
+            "availability": "local",
+        },
     )
     assert [row.can_play for row in result.result] == [True, True, False, False]
     assert "example.org" not in repr(result.as_dict())
@@ -86,16 +122,15 @@ async def test_search_and_local_availability(hass, api):
 
 
 async def test_episode_and_game(hass, api):
-    api.extra["continue_watching"] = [
+    api.extra["/viewing-history/continue-watching"] = [
         {
-            "guid": ITEM,
-            "title": "Preview",
+            "media_item": {"guid": ITEM, "title": "Preview", "media_type": "EPISODES"},
             "content_type": "episode",
             "show_title": "Series",
             "episode_number": 3,
             "season_number": 2,
         },
-        {"guid": ITEM, "title": "Example", "content_type": "games"},
+        {"media_item": {"guid": ITEM, "title": "Example", "media_type": "GAMES"}},
         {"title": "No access"},
     ]
     await configure(hass, api)

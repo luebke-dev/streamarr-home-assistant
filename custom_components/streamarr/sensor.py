@@ -1,4 +1,4 @@
-"""Expose a count and a short, read-only view of the user's game sessions."""
+"""Personal game status and an optional action for one specific session."""
 
 from __future__ import annotations
 
@@ -6,16 +6,19 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .api import StreamarrError
+from .const import DOMAIN, GAME_END, GAME_STATUS
 from .coordinator import StreamarrCoordinator, StreamarrEntry
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: StreamarrEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    if "my_game_sessions" in entry.runtime_data.client.tools:
+    if GAME_STATUS in entry.runtime_data.client.scopes:
         async_add_entities([GameSessions(entry.runtime_data)])
 
 
@@ -33,6 +36,22 @@ class GameSessions(CoordinatorEntity[StreamarrCoordinator], SensorEntity):
     @property
     def available(self) -> bool:
         return super().available and self.coordinator.data.games is not None
+
+    async def async_end_game(self, session: str, confirmed: bool) -> None:
+        if not self.available or GAME_END not in self.coordinator.client.scopes:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unsupported")
+        if not confirmed or not any(
+            game["session"] == session for game in self.coordinator.data.games or []
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_session"
+            )
+        try:
+            await self.coordinator.end_game(session)
+        except StreamarrError:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="command_failed"
+            ) from None
 
     @property
     def native_value(self) -> int | None:

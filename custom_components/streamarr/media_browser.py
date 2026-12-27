@@ -1,7 +1,8 @@
-"""Browse Streamarr via named, read-only MCP tools. IDs never contain URLs or keys."""
+"""Browse the user library. IDs never contain URLs or keys."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.components.media_player import (
@@ -54,12 +55,7 @@ PLAYABLE = {
     "BOOKS",
     "AUDIOBOOK_CHAPTERS",
 }
-SHELVES = {
-    "continue": "continue_watching",
-    "favorites": "my_favorites",
-    "lists": "my_lists",
-    "local": "local_titles",
-}
+SHELVES = ("continue", "favorites", "lists", "local")
 
 
 def content_type(kind: str) -> MediaType | str:
@@ -67,16 +63,23 @@ def content_type(kind: str) -> MediaType | str:
     return MediaType.TVSHOW if media_class == MediaClass.TV_SHOW else media_class.value
 
 
-def playable_id(value: str) -> tuple[str, bool]:
-    """Accept an item UUID or a playlist ID returned by this browser."""
+def playable_id(value: str) -> tuple[str, bool, int | None]:
+    """Only play IDs returned by this browser. Queue slots distinguish repeats."""
+    if value.startswith("queue:"):
+        slot, _, key = value.removeprefix("queue:").partition(":")
+        if not slot.isdecimal() or len(slot) > 4:
+            raise StreamarrError("Invalid queue slot")
+        return guid(key), False, int(slot)
     playlist = value.startswith("playlist:")
-    return guid(value.removeprefix("playlist:")), playlist
+    return guid(value.removeprefix("playlist:")), playlist, None
 
 
-def _item(row: dict[str, Any], play: bool, queue: bool) -> BrowseMedia:
+def _item(
+    row: dict[str, Any], play: bool, queue: bool, games: bool, thumbnail: Callable[[str, str], str]
+) -> BrowseMedia:
     key = guid(row.get("guid"))
     if "name" in row:
-        playlist = row.get("type") == "playlist"
+        playlist = row.get("tags") == "streamarr:playlist"
         return BrowseMedia(
             title=str(row["name"]),
             media_class=MediaClass.PLAYLIST if playlist else MediaClass.DIRECTORY,
@@ -99,11 +102,14 @@ def _item(row: dict[str, Any], play: bool, queue: bool) -> BrowseMedia:
         media_class=CLASSES.get(kind, MediaClass.DIRECTORY),
         media_content_id=key,
         media_content_type=content_type(kind),
+        thumbnail=thumbnail(content_type(kind), key),
         can_expand=kind in PARENTS,
-        can_play=play
-        and kind in PLAYABLE
-        and (queue or kind not in {"ALBUMS", "ARTISTS"})
-        and row.get("availability") in (None, "available", "local"),
+        can_play=(
+            games
+            if kind == "GAMES"
+            else play and kind in PLAYABLE and (queue or kind not in {"ALBUMS", "ARTISTS"})
+        )
+        and row.get("availability_status") in (None, "available", "local"),
     )
 
 
@@ -134,10 +140,59 @@ def _page(value: str) -> tuple[str, int]:
 class StreamarrBrowser:
     """Fetch one page on demand. Retain the server's library and parental filters."""
 
-    def __init__(self, client: StreamarrClient, *, play: bool, queue: bool) -> None:
+    def __init__(
+        self,
+        client: StreamarrClient,
+        *,
+        play: bool,
+        queue: bool,
+        thumbnail: Callable[[str, str], str],
+        device: str,
+        current: str | None,
+        queue_size: int | None,
+        games: bool = False,
+    ) -> None:
         self.client = client
         self.play = play
+        self.games = games
         self.queue = queue
+        self.thumbnail = thumbnail
+        self.device = device
+        self.current = current
+        self.queue_size = queue_size
+
+    async def _queue_page(self, page: int, label: Callable[[str], str]) -> list[BrowseMedia]:
+        if not self.current:
+            return []
+        data = await self.client.queue(self.device, self.current)
+        tracks = records({"items": data.get("tracks")})
+        if not tracks:
+            return []
+        order = data.get("order") or list(range(len(tracks)))
+        if (
+            not isinstance(order, list)
+            or not all(type(i) is int for i in order)
+            or sorted(order) != list(range(len(tracks)))
+        ):
+            raise StreamarrError("Invalid queue order")
+        children = []
+        # Missing local files are removed from the server response. Keep that
+        # view read-only rather than mapping a filtered slot to another track.
+        play = self.play and self.queue and len(tracks) == self.queue_size
+        offset = (page - 1) * PAGE_SIZE
+        for number, slot in enumerate(order[offset : offset + PAGE_SIZE], start=offset + 1):
+            track = tracks[slot]
+            item = _item(track, play, self.queue, False, self.thumbnail)
+            item.media_content_id = f"queue:{slot}:{item.media_content_id}"
+            item.title = f"{number}. {item.title}"
+            if artist := track.get("artist"):
+                item.title += f" · {artist}"
+            if data.get("index") == slot:
+                item.title += f" ({label('current')})"
+            children.append(item)
+        if len(order) > page * PAGE_SIZE:
+            children.append(_folder(f"queue/{page + 1}", label("more")))
+        return children
 
     async def browse(self, hass: HomeAssistant, value: str | None) -> BrowseMedia:
         labels = await async_get_translations(hass, hass.config.language, "common", [DOMAIN])
@@ -146,32 +201,21 @@ class StreamarrBrowser:
             return labels.get(f"component.{DOMAIN}.common.{name}", name.capitalize())
 
         if not value or value == "root":
-            children = [
-                _folder(key, label(key))
-                for key, tool in SHELVES.items()
-                if tool in self.client.tools
-            ]
-            return _folder(
-                "root", "Streamarr", children, search="search_library" in self.client.tools
-            )
+            children = [_folder(key, label(key)) for key in SHELVES]
+            if self.current and self.queue_size:
+                children.insert(0, _folder("queue", label("queue")))
+            return _folder("root", "Streamarr", children, search=True)
 
         key, page = _page(value)
-        args: dict[str, Any] = {"limit": PAGE_SIZE}
         title = label(key) if key in SHELVES else "Streamarr"
         try:
-            if key in SHELVES:
-                tool = SHELVES[key]
-            elif key.startswith(("list:", "playlist:")):
-                args["list_guid"] = guid(key.split(":", 1)[1])
-                tool = "list_entries"
-            else:
-                args["guid"] = guid(key)
-                tool = "browse_children"
-            if tool != "continue_watching":
-                args["page"] = page
-            data = await self.client.read(tool, **args)
+            if key == "queue":
+                return _folder(value, label("queue"), await self._queue_page(page, label))
+            data = await self.client.browse(key, page)
             children = [
-                _item(row, self.play, self.queue) for row in records(data) if row.get("guid")
+                _item(row, self.play, self.queue, self.games, self.thumbnail)
+                for row in records(data)
+                if row.get("guid")
             ]
             if data.get("more") or (data.get("total") or 0) > page * PAGE_SIZE:
                 children.append(_folder(f"{key}/{page + 1}", label("more")))
@@ -184,10 +228,11 @@ class StreamarrBrowser:
         if not 1 <= len(text) <= 200:
             raise SearchError("Enter 1 to 200 characters")
         try:
-            data = await self.client.read(
-                "search_library", query=text, availability="local", page=1, limit=PAGE_SIZE
-            )
-            items = [_item(row, self.play, self.queue) for row in records(data)]
+            data = await self.client.search(text)
+            items = [
+                _item(row, self.play, self.queue, self.games, self.thumbnail)
+                for row in records(data)
+            ]
         except StreamarrError:
             raise SearchError("Streamarr search failed") from None
         if allowed := query.media_filter_classes:

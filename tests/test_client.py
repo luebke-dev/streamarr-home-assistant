@@ -1,4 +1,4 @@
-"""Test the account boundary, TLS and allowed tools over a real local socket."""
+"""Test the account boundary, TLS and scoped commands over a real local socket."""
 
 from uuid import uuid4
 
@@ -39,7 +39,7 @@ def test_bad_urls(value):
 
 
 def test_normalization():
-    assert server_url(" https://EXAMPLE.org:443/api/mcp/ ") == "https://example.org"
+    assert server_url(" https://EXAMPLE.org:443/api/ ") == "https://example.org"
     assert server_url("https://example.org:8123/") == "https://example.org:8123"
     assert fingerprint("AA:" * 31 + "AB") == "aa" * 31 + "ab"
     with pytest.raises(ValueError):
@@ -63,7 +63,7 @@ async def test_tls_and_auth(api):
         with pytest.raises(AccessError):
             await StreamarrClient(session, api.url, KEY, api.pin).initialize()
         api.status = 200
-        api.tools.remove("active_playbacks")
+        api.scopes.remove("activity")
         with pytest.raises(AccessError):
             await StreamarrClient(session, api.url, KEY, api.pin).initialize()
 
@@ -72,16 +72,15 @@ async def test_narrow_scope_and_redaction(api):
     async with aiohttp.ClientSession() as session:
         client = StreamarrClient(session, api.url, KEY, api.pin)
         await client.initialize()
-        assert "game_snapshot" not in client.tools
-        assert "control_game" not in client.tools
-        assert "start_game" not in client.tools
-        for name in ("play_on_device", "game_snapshot", "start_game", "control_game", "anything"):
-            with pytest.raises(CommandError):
-                await client.read(name)
+        assert not hasattr(client, "read")
+        with pytest.raises(CommandError):
+            await client.start_game(SOURCE, SOURCE)
+        with pytest.raises(CommandError):
+            await client.end_game("unknown")
         with pytest.raises(CommandError):
             await client.control(SOURCE, "power_off")
         assert not api.calls
-        api.reject.add("control_playback")
+        api.reject.add(f"/devices/{SOURCE}/commands")
         with pytest.raises(CommandError) as error:
             await client.control(SOURCE, "pause")
         assert KEY not in str(error.value)
@@ -94,4 +93,4 @@ async def test_devices_are_paged(api):
         await client.initialize()
         api.devices += [device(str(uuid4()), "Player") for _ in range(24)]
         assert len(await client.devices()) == 26
-        assert api.calls[-1] == ("my_devices", {"limit": 25, "page": 2})
+        assert api.calls[-1] == ("/devices/me", {"page_size": 25, "page": 2})

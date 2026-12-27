@@ -5,13 +5,16 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from hashlib import sha256
 from typing import Any
 
 from homeassistant.components.media_player import (
     BrowseMedia,
+    MediaPlayerEnqueue,
     MediaPlayerEntity,
     MediaPlayerState,
     MediaType,
+    RepeatMode,
     SearchMedia,
     SearchMediaQuery,
 )
@@ -22,11 +25,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
-from .api import StreamarrError
-from .const import DOMAIN
+from .api import StreamarrError, guid
+from .const import CONTROL, DOMAIN, GAME_START
 from .coordinator import Report, StreamarrCoordinator, StreamarrEntry
-from .media_browser import SHELVES, StreamarrBrowser, content_type, playable_id
+from .media_browser import StreamarrBrowser, content_type, playable_id
 
 CONTROLS = {
     "pause": Feature.PAUSE,
@@ -36,6 +40,19 @@ CONTROLS = {
     "next": Feature.NEXT_TRACK,
     "seek": Feature.SEEK,
     "volume": Feature.VOLUME_SET,
+}
+QUEUE_MODES = {
+    MediaPlayerEnqueue.ADD: "play_last",
+    MediaPlayerEnqueue.NEXT: "play_next",
+    MediaPlayerEnqueue.PLAY: "play_now",
+    MediaPlayerEnqueue.REPLACE: "play_now",
+}
+MUSIC_TYPES = {
+    MediaType.ALBUM,
+    MediaType.ARTIST,
+    MediaType.TRACK,
+    MediaType.MUSIC,
+    MediaType.PLAYLIST,
 }
 
 
@@ -84,29 +101,108 @@ class StreamarrPlayer(CoordinatorEntity[StreamarrCoordinator], MediaPlayerEntity
         return self.coordinator.data.devices.get(self.device, {})
 
     @property
+    def _info(self) -> Report:
+        return self._device.get("device_info") or {}
+
+    @property
+    def _capabilities(self) -> Report:
+        return self._info.get("capabilities") or {}
+
+    @property
     def _current(self) -> Report:
-        return self.coordinator.data.players.get(self.device, {})
+        return self._device.get("media_details") or {}
+
+    @property
+    def _queue(self) -> Report:
+        return self._info.get("queue_state") or {}
 
     @property
     def available(self) -> bool:
-        return super().available and self._device.get("online") is True
+        return (
+            super().available
+            and self._device.get("is_active") is True
+            and self._device.get("is_ws_connected") is True
+        )
 
     @property
     def state(self) -> MediaPlayerState:
-        return MediaPlayerState(self._current.get("state", MediaPlayerState.IDLE))
+        if not self.media_content_id:
+            return MediaPlayerState.IDLE
+        return (
+            MediaPlayerState.PLAYING if self._device.get("is_playing") else MediaPlayerState.PAUSED
+        )
 
     @property
     def media_content_id(self) -> str | None:
-        return self._current.get("media_guid")
+        return self._device.get("current_media_guid")
 
     @property
     def media_content_type(self) -> MediaType | str | None:
-        kind = self._current.get("media_type")
+        kind = self._device.get("current_media_type")
         return content_type(kind) if kind else None
 
     @property
     def media_title(self) -> str | None:
-        return self._current.get("title")
+        return self._device.get("current_media_title")
+
+    @property
+    def media_artist(self) -> str | None:
+        return self._current.get("artist")
+
+    @property
+    def media_album_name(self) -> str | None:
+        return self._current.get("album")
+
+    @property
+    def media_track(self) -> int | None:
+        return _number(self._current.get("track"))
+
+    @property
+    def media_image_hash(self) -> str | None:
+        if not (art := self._current.get("artwork_guid")):
+            return None
+        version = self._current.get("artwork_updated_at") or ""
+        return sha256(f"{art}:{version}".encode()).hexdigest()[:20]
+
+    async def _artwork(self, media: str | None) -> tuple[bytes | None, str | None]:
+        if media:
+            try:
+                return await self.coordinator.client.image(media)
+            except StreamarrError:
+                # A missing or restricted poster does not affect the player.
+                pass
+        return None, None
+
+    async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
+        return await self._artwork(self._current.get("artwork_guid"))
+
+    async def async_get_browse_image(
+        self, media_content_type: str, media_content_id: str, media_image_id: str | None = None
+    ) -> tuple[bytes | None, str | None]:
+        return await self._artwork(media_content_id)
+
+    @property
+    def volume_level(self) -> float | None:
+        value = self._info.get("playback_volume")
+        return float(value) if type(value) in (float, int) and 0 <= value <= 1 else None
+
+    @property
+    def shuffle(self) -> bool | None:
+        value = self._queue.get("shuffle")
+        return value if isinstance(value, bool) else None
+
+    @property
+    def repeat(self) -> RepeatMode | None:
+        value = self._queue.get("repeat_mode")
+        return RepeatMode(value) if value in RepeatMode else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, int] | None:
+        index = self._queue.get("play_order_index", self._queue.get("current_index"))
+        count = self._queue.get("count")
+        if type(index) is int and type(count) is int and 0 <= index < count:
+            return {"queue_position": index + 1, "queue_size": count}
+        return None
 
     @property
     def media_series_title(self) -> str | None:
@@ -124,38 +220,66 @@ class StreamarrPlayer(CoordinatorEntity[StreamarrCoordinator], MediaPlayerEntity
 
     @property
     def media_duration(self) -> int | None:
-        return _number(self._current.get("duration_seconds"))
+        return _number(self._device.get("current_playback_duration"))
 
     @property
     def media_position(self) -> int | None:
-        return _number(self._current.get("position_seconds"))
+        return _number(self._device.get("current_playback_position"))
 
     @property
     def media_position_updated_at(self) -> datetime | None:
-        return self.coordinator.data.sampled_at if self.media_position is not None else None
+        if self.media_position is None:
+            return None
+        value = self._device.get("playback_updated_at")
+        if isinstance(value, str) and (updated := dt_util.parse_datetime(value)):
+            return dt_util.as_utc(updated)
+        return self.coordinator.data.sampled_at
+
+    @property
+    def _can_launch(self) -> bool:
+        return GAME_START in self.coordinator.client.scopes and bool(
+            self._capabilities.get("game_resolutions")
+        )
+
+    @property
+    def _can_play(self) -> bool:
+        return CONTROL in self.coordinator.client.scopes and bool(
+            self._capabilities.get("supports_remote_play_media")
+        )
 
     @property
     def supported_features(self) -> Feature:
-        features = Feature(0)
-        tools = self.coordinator.client.tools
-        if tools.intersection(SHELVES.values()):
-            features |= Feature.BROWSE_MEDIA
-        if "search_library" in tools:
-            features |= Feature.SEARCH_MEDIA
-        if "play_on_device" in tools and self._device.get("start_playback"):
+        features = Feature.BROWSE_MEDIA | Feature.SEARCH_MEDIA
+        if self._can_play or self._can_launch:
             features |= Feature.PLAY_MEDIA
-        if "control_playback" in tools:
-            for action in self._device.get("controls", []):
-                if action != "volume" or self._device.get("volume"):
+        if CONTROL in self.coordinator.client.scopes:
+            commands = self._capabilities.get("supported_commands") or []
+            for action in commands:
+                if action != "volume" or self._capabilities.get("supports_volume_control"):
                     features |= CONTROLS.get(action, Feature(0))
+            if features & Feature.VOLUME_SET and self.volume_level is not None:
+                features |= Feature.VOLUME_STEP
+            active_queue = self._device.get("current_media_type") == "SONGS" and bool(self._queue)
+            if active_queue and self._can_play and self._capabilities.get("supports_play_queue"):
+                features |= Feature.MEDIA_ENQUEUE
+            if active_queue and "playback_options" in commands:
+                if self.shuffle is not None:
+                    features |= Feature.SHUFFLE_SET
+                if self.repeat is not None:
+                    features |= Feature.REPEAT_SET
         return features
 
     @property
     def _browser(self) -> StreamarrBrowser:
         return StreamarrBrowser(
             self.coordinator.client,
-            play=bool(self.supported_features & Feature.PLAY_MEDIA),
-            queue=bool(self._device.get("queue")),
+            play=self._can_play,
+            games=self._can_launch,
+            queue=bool(self._capabilities.get("supports_play_queue")),
+            thumbnail=self.get_browse_image_url,
+            device=self.device,
+            current=self.media_content_id,
+            queue_size=self._queue.get("count"),
         )
 
     async def async_browse_media(
@@ -205,33 +329,83 @@ class StreamarrPlayer(CoordinatorEntity[StreamarrCoordinator], MediaPlayerEntity
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="invalid_position"
             )
-        await self._control("seek", seconds=seconds)
+        await self._control("seek", position=seconds)
 
     async def async_set_volume_level(self, volume: float) -> None:
         if not 0 <= volume <= 1:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="invalid_volume"
             )
-        await self._control("volume", volume=volume)
+        await self._control("volume", level=volume)
 
-    async def async_play_media(
-        self, media_type: MediaType | str, media_id: str, **kwargs: Any
-    ) -> None:
-        if not self.supported_features & Feature.PLAY_MEDIA or media_type in (
-            MediaType.GAME,
-            MediaType.URL,
+    async def _music_option(self, feature: Feature, **options: Any) -> None:
+        if not self.supported_features & feature:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unsupported")
+        async with self._command():
+            await self.coordinator.client.control(self.device, "playback_options", **options)
+
+    async def async_set_shuffle(self, shuffle: bool) -> None:
+        await self._music_option(Feature.SHUFFLE_SET, shuffle=shuffle)
+
+    async def async_set_repeat(self, repeat: RepeatMode) -> None:
+        await self._music_option(Feature.REPEAT_SET, repeat=repeat)
+
+    async def async_start_game(self, game: str, resolution: str = "auto") -> None:
+        if not self._can_launch or (
+            resolution != "auto"
+            and resolution not in self._capabilities.get("game_resolutions", [])
         ):
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unsupported")
         try:
-            media, playlist = playable_id(media_id)
+            item = guid(game)
         except StreamarrError:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="invalid_media"
             ) from None
-        if playlist and not self._device.get("queue"):
+        async with self._command():
+            await self.coordinator.client.start_game(self.device, item, resolution)
+
+    async def async_play_media(
+        self, media_type: MediaType | str, media_id: str, **kwargs: Any
+    ) -> None:
+        enqueue = kwargs.get("enqueue")
+        if isinstance(enqueue, bool):
+            enqueue = MediaPlayerEnqueue.ADD if enqueue else None
+        if kwargs.get("announce") or (
+            enqueue not in (None, MediaPlayerEnqueue.REPLACE)
+            and (
+                enqueue not in QUEUE_MODES
+                or media_type not in MUSIC_TYPES
+                or not self.supported_features & Feature.MEDIA_ENQUEUE
+            )
+        ):
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unsupported")
+        if media_type == MediaType.GAME:
+            await self.async_start_game(media_id)
+            return
+        if not self._can_play or media_type == MediaType.URL:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unsupported")
+        try:
+            media, playlist, slot = playable_id(media_id)
+        except StreamarrError:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_media"
+            ) from None
+        if slot is not None and (
+            not self.supported_features & Feature.MEDIA_ENQUEUE or enqueue is not None
+        ):
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unsupported")
+        if playlist and not self._capabilities.get("supports_play_queue"):
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unsupported")
         async with self._command():
-            await self.coordinator.client.play(self.device, media, playlist=playlist)
+            await self.coordinator.client.play(
+                self.device,
+                media,
+                playlist=playlist,
+                mode=QUEUE_MODES.get(enqueue, "play_now"),
+                keep_queue=slot is not None or enqueue == MediaPlayerEnqueue.PLAY,
+                slot=slot,
+            )
 
     async def async_transfer_to(self, destination: str) -> None:
         target = er.async_get(self.hass).async_get(destination)
@@ -242,8 +416,9 @@ class StreamarrPlayer(CoordinatorEntity[StreamarrCoordinator], MediaPlayerEntity
             or target.config_entry_id != self.coordinator.entry_id
             or target.disabled
             or target.unique_id == self.unique_id
+            or not self.media_content_id
             or self.state != MediaPlayerState.PLAYING
-            or "transfer_playback" not in self.coordinator.client.tools
+            or CONTROL not in self.coordinator.client.scopes
         ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="invalid_transfer"
@@ -251,10 +426,18 @@ class StreamarrPlayer(CoordinatorEntity[StreamarrCoordinator], MediaPlayerEntity
         for device, info in self.coordinator.data.devices.items():
             if (
                 target.unique_id == f"{self.coordinator.entry_id}-{device}"
-                and info.get("online")
-                and ("receive_playback" in info.get("controls", []))
+                and info.get("is_ws_connected")
+                and info.get("is_active")
+                and (
+                    "receive_playback"
+                    in info.get("device_info", {})
+                    .get("capabilities", {})
+                    .get("supported_commands", [])
+                )
             ):
                 async with self._command():
-                    await self.coordinator.client.transfer(self.device, device)
+                    await self.coordinator.client.transfer(
+                        self.device, device, self.media_content_id
+                    )
                 return
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_transfer")

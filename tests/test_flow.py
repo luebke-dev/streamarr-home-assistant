@@ -44,17 +44,17 @@ async def test_validation_duplicate_and_credentials(hass, api):
         result = await flow.async_configure(result["flow_id"], {**api.settings, **changes})
         assert result["errors"] == errors
         assert KEY not in str(result)
-    api.tools.remove("active_playbacks")
+    api.scopes.remove("activity")
     result = await flow.async_configure(result["flow_id"], api.settings)
     assert result["errors"] == {"base": "missing_activity"}
-    api.tools.add("active_playbacks")
+    api.scopes.add("activity")
     result = await flow.async_configure(result["flow_id"], api.settings)
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     duplicate = await flow.async_init(
         "streamarr",
         context={"source": SOURCE_USER},
-        data={**api.settings, "url": api.url + "/api/mcp"},
+        data={**api.settings, "url": api.url + "/api"},
     )
     assert duplicate["type"] == FlowResultType.ABORT
     assert duplicate["reason"] == "already_configured"
@@ -80,3 +80,39 @@ async def test_renew_key_and_pin(hass, api, source):
     await hass.async_block_till_done()
     assert entry.state == ConfigEntryState.LOADED
     assert len(hass.states.async_all("media_player")) == 2
+
+
+async def test_existing_mcp_entry_prompts_for_device_login_and_keeps_entities(hass, api):
+    entry = await configure(hass, api)
+    original_players = set(hass.states.async_entity_ids("media_player"))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    legacy = "pmcp_" + uuid4().hex
+    hass.config_entries.async_update_entry(
+        entry,
+        data={"url": api.url, "certificate_sha256": api.pin, "api_key": legacy},
+    )
+    before = api.headers_seen
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert api.headers_seen == before
+    flow = hass.config_entries.flow
+    reconnect = next(
+        item
+        for item in flow.async_progress_by_handler("streamarr")
+        if item["context"]["source"] == SOURCE_REAUTH
+    )
+    assert legacy not in repr(reconnect)
+    flow_id = reconnect["flow_id"]
+    result = await flow.async_configure(flow_id, {"certificate_sha256": api.pin})
+    assert result["step_id"] == "link"
+    api.approved = True
+    result = await flow.async_configure(flow_id, {})
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    await hass.async_block_till_done()
+    assert entry.state == ConfigEntryState.LOADED
+    assert entry.data["user_guid"] == api.owner
+    assert entry.data["refresh_token"] == api.refresh
+    assert "api_key" not in entry.data
+    assert set(hass.states.async_entity_ids("media_player")) == original_players
+    assert len(hass.config_entries.async_entries("streamarr")) == 1

@@ -5,61 +5,78 @@
     "favorites": "Favourites",
     "lists": "My lists",
     "local": "On the server",
+    "queue": "Play queue",
+    "current": "Current track",
     "more": "Next page"
   },
   "config": {
     "step": {
       "user": {
         "title": "Connect Streamarr",
-        "description": "People with access to these entities can see your titles and use the enabled controls. Home Assistant may keep a history of these states.",
+        "description": "Sign in to Streamarr in the next step and choose what to allow. People with access to these entities can see titles and run the actions you grant. Home Assistant may record their history.",
         "data": {
           "url": "Streamarr HTTPS address",
-          "api_key": "Personal MCP key",
+          "api_key": "Personal API key (optional)",
           "certificate_sha256": "Certificate fingerprint (SHA-256, optional)"
         },
         "data_description": {
-          "url": "Use the server address or the complete MCP endpoint ending in /api/mcp.",
-          "api_key": "Create a key with Activity in your Streamarr settings. Remote control enables playback commands. Game sessions adds a read-only sensor but also grants the key permission to start and stop games in Streamarr.",
+          "url": "Use the HTTPS address you open in your browser.",
+          "api_key": "Leave blank to sign in through your browser. Alternatively, use an API key with Activity from Settings → Integrations.",
           "certificate_sha256": "Leave empty for normal HTTPS verification. For a private certificate, enter the independently verified SHA-256 fingerprint of the server certificate. Update it after renewal."
         }
       },
       "reconfigure": {
         "title": "Update Streamarr",
-        "description": "Enter a key for the same account on {server}.",
+        "description": "Reconnect to {server} with the same Streamarr account.",
         "data": {
-          "api_key": "Personal MCP key",
+          "api_key": "Personal API key (optional)",
           "certificate_sha256": "Certificate fingerprint (SHA-256, optional)"
         },
         "data_description": {
-          "api_key": "Create a key with Activity in your Streamarr settings. Remote control enables playback commands. Game sessions adds a read-only sensor but also grants the key permission to start and stop games in Streamarr.",
+          "api_key": "Leave blank to sign in through your browser. Alternatively, use an API key with Activity from Settings → Integrations.",
           "certificate_sha256": "Leave empty for normal HTTPS verification. For a private certificate, enter the independently verified SHA-256 fingerprint of the server certificate. Update it after renewal."
         }
       },
       "reauth_confirm": {
         "title": "Reconnect Streamarr",
-        "description": "Streamarr needs a valid key for your account on {server}.",
+        "description": "Reconnect to {server} with the same Streamarr account.",
         "data": {
-          "api_key": "Personal MCP key",
+          "api_key": "Personal API key (optional)",
           "certificate_sha256": "Certificate fingerprint (SHA-256, optional)"
         },
         "data_description": {
-          "api_key": "Create a key with Activity in your Streamarr settings. Remote control enables playback commands. Game sessions adds a read-only sensor but also grants the key permission to start and stop games in Streamarr.",
+          "api_key": "Leave blank to sign in through your browser. Alternatively, use an API key with Activity from Settings → Integrations.",
           "certificate_sha256": "Leave empty for normal HTTPS verification. For a private certificate, enter the independently verified SHA-256 fingerprint of the server certificate. Update it after renewal."
         }
+      },
+      "link": {
+        "title": "Approve the connection",
+        "description": "[Open Streamarr]({url}) and sign in locally or with your identity provider. Check that the code is **{code}**. Choose permissions and approve in Streamarr, then continue here."
       }
     },
     "error": {
-      "cannot_connect": "Could not reach the Streamarr MCP service. Check the address and whether MCP access is enabled.",
+      "cannot_connect": "Could not reach Streamarr. Check the server address and version.",
       "invalid_url": "Use an HTTPS address without credentials or query parameters.",
       "bad_fingerprint": "Enter the full SHA-256 fingerprint with 64 hexadecimal digits.",
-      "invalid_auth": "Invalid or revoked MCP key.",
+      "invalid_auth": "The connection is invalid or has been revoked.",
       "missing_activity": "This key needs access to Activity and your personal devices.",
-      "certificate": "Check your Streamarr certificate. For a private certificate, verify its fingerprint independently before entering it here."
+      "certificate": "Check your Streamarr certificate. For a private certificate, verify its fingerprint independently before entering it here.",
+      "authorization_pending": "Approve the connection in Streamarr first.",
+      "slow_down": "Wait a few seconds and try again.",
+      "server_mismatch": "Use the public HTTPS address configured on this Streamarr server.",
+      "wrong_account": "Sign in with the account you connected originally."
     },
     "abort": {
       "already_configured": "This Streamarr server is already configured.",
       "reauth_successful": "Streamarr is connected again.",
-      "reconfigure_successful": "Streamarr settings updated."
+      "reconfigure_successful": "Streamarr settings updated.",
+      "cannot_connect": "Could not reach Streamarr. Check the server address and version.",
+      "wrong_account": "Sign in with the account you connected originally.",
+      "missing_activity": "This key needs access to Activity and your personal devices.",
+      "certificate": "Check your Streamarr certificate. For a private certificate, verify its fingerprint independently before entering it here.",
+      "invalid_auth": "The connection is invalid or has been revoked.",
+      "access_denied": "You declined the connection.",
+      "expired_token": "The code expired. Start setup again."
     }
   },
   "entity": {
@@ -90,6 +107,34 @@
           "description": "Select another Streamarr media player."
         }
       }
+    },
+    "start_game": {
+      "name": "Start game",
+      "description": "Start an installed game on the selected Streamarr player or resume an existing session.",
+      "fields": {
+        "game": {
+          "name": "Game ID",
+          "description": "The game's media ID in the Streamarr catalog."
+        },
+        "resolution": {
+          "name": "Resolution",
+          "description": "Use auto to fit the screen or an advertised size such as 1920x1080."
+        }
+      }
+    },
+    "end_game": {
+      "name": "End game",
+      "description": "End one of your sessions on all attached devices. Unsaved progress may be lost.",
+      "fields": {
+        "session": {
+          "name": "Session",
+          "description": "Use the session field of a game in the sensor's sessions attribute."
+        },
+        "confirmed": {
+          "name": "Confirm ending the game",
+          "description": "I have saved my progress."
+        }
+      }
     }
   },
   "exceptions": {
@@ -116,6 +161,9 @@
     },
     "invalid_transfer": {
       "message": "Choose an active source and a different online Streamarr player on the same account."
+    },
+    "invalid_session": {
+      "message": "Select a current game session and confirm ending it."
     }
   }
 }

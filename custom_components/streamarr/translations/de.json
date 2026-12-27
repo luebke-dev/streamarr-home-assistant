@@ -5,61 +5,78 @@
     "favorites": "Favoriten",
     "lists": "Meine Listen",
     "local": "Auf dem Server",
+    "queue": "Warteschlange",
+    "current": "Aktueller Titel",
     "more": "Nächste Seite"
   },
   "config": {
     "step": {
       "user": {
         "title": "Streamarr verbinden",
-        "description": "Wer Zugriff auf diese Entitäten hat, kann deine Titel sehen und freigegebene Geräte steuern. Home Assistant kann diese Zustände im Verlauf speichern.",
+        "description": "Melde dich im nächsten Schritt bei Streamarr an und wähle die erlaubten Funktionen. Personen mit Zugriff auf diese Entitäten können Titel sehen und freigegebene Aktionen ausführen. Home Assistant kann den Verlauf speichern.",
         "data": {
           "url": "HTTPS-Adresse von Streamarr",
-          "api_key": "Persönlicher MCP-Schlüssel",
+          "api_key": "Persönlicher API-Schlüssel (optional)",
           "certificate_sha256": "Zertifikat-Fingerabdruck (SHA-256, optional)"
         },
         "data_description": {
-          "url": "Serveradresse oder vollständigen MCP-Endpunkt mit /api/mcp eintragen.",
-          "api_key": "Erstelle in deinen Streamarr-Einstellungen einen Schlüssel mit „Aktivität“. „Fernbedienung“ ermöglicht die Wiedergabesteuerung. „Spielsitzungen“ ergänzt den Statussensor, berechtigt den Schlüssel in Streamarr aber auch zum Starten und Beenden von Spielen.",
+          "url": "Trage dieselbe Adresse ein, die du im Browser für Streamarr nutzt.",
+          "api_key": "Für die Anmeldung im Browser leer lassen. Alternativ einen API-Schlüssel mit „Aktivität“ aus Einstellungen → Integrationen verwenden.",
           "certificate_sha256": "Für die normale HTTPS-Prüfung leer lassen. Bei einem privaten Zertifikat den unabhängig geprüften SHA-256-Fingerabdruck des Serverzertifikats eintragen. Nach einer Erneuerung aktualisieren."
         }
       },
       "reconfigure": {
         "title": "Streamarr aktualisieren",
-        "description": "Gib einen Schlüssel für dasselbe Konto auf {server} ein.",
+        "description": "Melde dich bei {server} mit demselben Konto erneut an.",
         "data": {
-          "api_key": "Persönlicher MCP-Schlüssel",
+          "api_key": "Persönlicher API-Schlüssel (optional)",
           "certificate_sha256": "Zertifikat-Fingerabdruck (SHA-256, optional)"
         },
         "data_description": {
-          "api_key": "Erstelle in deinen Streamarr-Einstellungen einen Schlüssel mit „Aktivität“. „Fernbedienung“ ermöglicht die Wiedergabesteuerung. „Spielsitzungen“ ergänzt den Statussensor, berechtigt den Schlüssel in Streamarr aber auch zum Starten und Beenden von Spielen.",
+          "api_key": "Für die Anmeldung im Browser leer lassen. Alternativ einen API-Schlüssel mit „Aktivität“ aus Einstellungen → Integrationen verwenden.",
           "certificate_sha256": "Für die normale HTTPS-Prüfung leer lassen. Bei einem privaten Zertifikat den unabhängig geprüften SHA-256-Fingerabdruck des Serverzertifikats eintragen. Nach einer Erneuerung aktualisieren."
         }
       },
       "reauth_confirm": {
         "title": "Streamarr neu verbinden",
-        "description": "Streamarr braucht einen gültigen Schlüssel für dein Konto auf {server}.",
+        "description": "Melde dich bei {server} mit demselben Konto erneut an.",
         "data": {
-          "api_key": "Persönlicher MCP-Schlüssel",
+          "api_key": "Persönlicher API-Schlüssel (optional)",
           "certificate_sha256": "Zertifikat-Fingerabdruck (SHA-256, optional)"
         },
         "data_description": {
-          "api_key": "Erstelle in deinen Streamarr-Einstellungen einen Schlüssel mit „Aktivität“. „Fernbedienung“ ermöglicht die Wiedergabesteuerung. „Spielsitzungen“ ergänzt den Statussensor, berechtigt den Schlüssel in Streamarr aber auch zum Starten und Beenden von Spielen.",
+          "api_key": "Für die Anmeldung im Browser leer lassen. Alternativ einen API-Schlüssel mit „Aktivität“ aus Einstellungen → Integrationen verwenden.",
           "certificate_sha256": "Für die normale HTTPS-Prüfung leer lassen. Bei einem privaten Zertifikat den unabhängig geprüften SHA-256-Fingerabdruck des Serverzertifikats eintragen. Nach einer Erneuerung aktualisieren."
         }
+      },
+      "link": {
+        "title": "Verbindung bestätigen",
+        "description": "[Streamarr öffnen]({url}) und lokal oder über deinen Anmeldeanbieter einloggen. Prüfe, ob dort **{code}** angezeigt wird. Wähle die Rechte und bestätige in Streamarr. Klicke anschließend hier auf „Weiter“."
       }
     },
     "error": {
-      "cannot_connect": "Streamarr-MCP ist nicht erreichbar. Prüfe die Adresse und ob der MCP-Zugriff aktiviert ist.",
+      "cannot_connect": "Der Streamarr-Server antwortet nicht. Überprüfe die Serveradresse und die installierte Version.",
       "invalid_url": "Verwende eine HTTPS-Adresse ohne Zugangsdaten oder Suchparameter.",
       "bad_fingerprint": "Gib den vollständigen SHA-256-Fingerabdruck mit 64 Hexadezimalstellen ein.",
-      "invalid_auth": "MCP-Schlüssel ungültig oder widerrufen.",
+      "invalid_auth": "Der Zugang ist ungültig oder wurde widerrufen.",
       "missing_activity": "Der Schlüssel braucht Zugriff auf „Aktivität“ und deine Geräte.",
-      "certificate": "Prüfe das Streamarr-Zertifikat. Bei einem privaten Zertifikat den Fingerabdruck vor der Eingabe unabhängig prüfen."
+      "certificate": "Prüfe das Streamarr-Zertifikat. Bei einem privaten Zertifikat den Fingerabdruck vor der Eingabe unabhängig prüfen.",
+      "authorization_pending": "Bestätige die Verbindung zuerst in Streamarr.",
+      "slow_down": "Warte ein paar Sekunden und versuche es erneut.",
+      "server_mismatch": "Verwende die in Streamarr konfigurierte öffentliche HTTPS-Adresse.",
+      "wrong_account": "Melde dich mit dem ursprünglich verbundenen Konto an."
     },
     "abort": {
       "already_configured": "Dieser Streamarr-Server ist bereits eingerichtet.",
       "reauth_successful": "Streamarr ist wieder verbunden.",
-      "reconfigure_successful": "Streamarr-Einstellungen aktualisiert."
+      "reconfigure_successful": "Streamarr-Einstellungen aktualisiert.",
+      "cannot_connect": "Der Streamarr-Server antwortet nicht. Überprüfe die Serveradresse und die installierte Version.",
+      "wrong_account": "Melde dich mit dem ursprünglich verbundenen Konto an.",
+      "missing_activity": "Der Schlüssel braucht Zugriff auf „Aktivität“ und deine Geräte.",
+      "certificate": "Prüfe das Streamarr-Zertifikat. Bei einem privaten Zertifikat den Fingerabdruck vor der Eingabe unabhängig prüfen.",
+      "invalid_auth": "Der Zugang ist ungültig oder wurde widerrufen.",
+      "access_denied": "Du hast die Verbindung abgelehnt.",
+      "expired_token": "Der Code ist abgelaufen. Starte die Einrichtung erneut."
     }
   },
   "entity": {
@@ -90,6 +107,34 @@
           "description": "Wähle einen anderen Streamarr-Mediaplayer aus."
         }
       }
+    },
+    "start_game": {
+      "name": "Spiel starten",
+      "description": "Starte ein installiertes Spiel auf dem ausgewählten Streamarr-Gerät. Eine vorhandene Sitzung desselben Spiels wird fortgesetzt.",
+      "fields": {
+        "game": {
+          "name": "Spiel-ID",
+          "description": "Die Medien-ID des Spiels im Streamarr-Katalog."
+        },
+        "resolution": {
+          "name": "Auflösung",
+          "description": "„auto“ passt zum Bildschirm. Alternativ eine unterstützte Größe wie 1920x1080 angeben."
+        }
+      }
+    },
+    "end_game": {
+      "name": "Spiel beenden",
+      "description": "Beende genau eine eigene Sitzung auf allen verbundenen Geräten. Ungespeicherter Fortschritt kann verloren gehen.",
+      "fields": {
+        "session": {
+          "name": "Sitzung",
+          "description": "Wert „session“ aus dem Attribut „sessions“ des Spielsensors."
+        },
+        "confirmed": {
+          "name": "Beenden bestätigen",
+          "description": "Ich habe meinen Spielstand gespeichert."
+        }
+      }
     }
   },
   "exceptions": {
@@ -116,6 +161,9 @@
     },
     "invalid_transfer": {
       "message": "Wähle eine aktive Wiedergabe und ein anderes verbundenes Streamarr-Gerät desselben Kontos."
+    },
+    "invalid_session": {
+      "message": "Wähle eine aktuelle Spielsitzung und bestätige das Beenden."
     }
   }
 }

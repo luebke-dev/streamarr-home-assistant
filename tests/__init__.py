@@ -23,7 +23,9 @@ async def configure(hass, api):
 async def service(hass, action, entity_id=PLAYER, **params):
     response = action in {"browse_media", "search_media"}
     result = await hass.services.async_call(
-        "streamarr" if action == "transfer_playback" else "media_player",
+        "streamarr"
+        if action in {"transfer_playback", "start_game", "end_game"}
+        else "media_player",
         action,
         {"entity_id": entity_id, **params},
         blocking=True,

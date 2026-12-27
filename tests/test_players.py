@@ -10,14 +10,12 @@ from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.helpers.service import _load_services_file
 
-from custom_components.streamarr.api import WRITE_TOOLS
-
 from . import GAMES, OTHER, PLAYER, configure, service
 from .conftest import ITEM, LIST, SOURCE, TARGET, device
 
 
 def writes(api):
-    return [call for call in api.calls if call[0] in WRITE_TOOLS]
+    return api.writes
 
 
 async def test_playback_and_controls(hass, api):
@@ -35,25 +33,31 @@ async def test_playback_and_controls(hass, api):
     for action, command, args, expected in [
         ("media_pause", "pause", {}, {}),
         ("media_play", "resume", {}, {}),
-        ("media_seek", "seek", {"seek_position": 12.8}, {"seconds": 12}),
-        ("volume_set", "volume", {"volume_level": 0.4}, {"volume": 0.4}),
+        ("media_seek", "seek", {"seek_position": 12.8}, {"position": 12}),
+        ("volume_set", "volume", {"volume_level": 0.4}, {"level": 0.4}),
         ("media_next_track", "next", {}, {}),
         ("media_previous_track", "previous", {}, {}),
         ("media_stop", "stop", {}, {}),
     ]:
         await service(hass, action, **args)
         assert writes(api)[-1] == (
-            "control_playback",
-            {"device_guid": SOURCE, "action": command, **expected},
+            f"/devices/{SOURCE}/commands",
+            {"command": command, "payload": expected},
         )
     assert len(writes(api)) == 7
     assert hass.states.get(PLAYER).state == "playing"
     await service(hass, "play_media", media_content_id=ITEM, media_content_type="movie")
-    assert writes(api)[-1] == ("play_on_device", {"device_guid": SOURCE, "guid": ITEM})
+    assert writes(api)[-1] == (
+        f"/devices/{SOURCE}/commands",
+        {"command": "play_command", "payload": {"item_ids": [ITEM], "play_command": "play_now"}},
+    )
     await service(
         hass, "play_media", media_content_id="playlist:" + LIST, media_content_type="playlist"
     )
-    assert writes(api)[-1] == ("play_on_device", {"device_guid": SOURCE, "playlist_guid": LIST})
+    assert writes(api)[-1] == (
+        f"/devices/{SOURCE}/commands",
+        {"command": "play_command", "payload": {"playlist_guid": LIST, "play_command": "play_now"}},
+    )
     for invalid in ("https://example.org/song", "../private", "list:" + LIST):
         with pytest.raises(ServiceValidationError):
             await service(hass, "play_media", media_content_id=invalid, media_content_type="music")
@@ -62,13 +66,23 @@ async def test_playback_and_controls(hass, api):
     assert len(writes(api)) == 9
 
 
-async def test_transfer(hass, api):
+@pytest.mark.parametrize("kind", ["EPISODES", "BOOKS", "SONGS"])
+async def test_transfer(hass, api, kind):
+    api.playbacks[0]["media_type"] = kind
     entry = await configure(hass, api)
     integration = await loader.async_get_integration(hass, "streamarr")
     descriptions = await hass.async_add_executor_job(_load_services_file, integration)
     assert "destination" in descriptions["transfer_playback"]["fields"]
     await service(hass, "transfer_playback", destination=OTHER)
-    assert writes(api) == [("transfer_playback", {"source_guid": SOURCE, "target_guid": TARGET})]
+    assert writes(api) == [
+        (
+            f"/devices/{TARGET}/commands",
+            {
+                "command": "receive_playback",
+                "payload": {"source_device_guid": SOURCE, "media_guid": ITEM},
+            },
+        )
+    ]
     for target in (PLAYER, GAMES, "media_player.other"):
         with pytest.raises(ServiceValidationError):
             await service(hass, "transfer_playback", destination=target)
@@ -131,7 +145,7 @@ async def test_new_offline_removed_and_reconnected(hass, api):
 
 
 async def test_minimum_key(hass, api):
-    api.tools.difference_update(WRITE_TOOLS | {"my_game_sessions"})
+    api.scopes.difference_update({"control", "game_status"})
     await configure(hass, api)
     assert hass.states.get(GAMES) is None
     assert (
@@ -143,7 +157,7 @@ async def test_minimum_key(hass, api):
     with pytest.raises(ServiceValidationError):
         await service(hass, "transfer_playback", destination=OTHER)
     assert not writes(api)
-    assert all(call[0] != "my_game_sessions" for call in api.calls)
+    assert all(call[0] != "/coordinator/sessions" for call in api.calls)
 
 
 async def test_rejection_and_partial_failure(hass, api):
@@ -151,7 +165,7 @@ async def test_rejection_and_partial_failure(hass, api):
     api.commands = "failed"
     with pytest.raises(HomeAssistantError):
         await service(hass, "media_pause")
-    api.reject.add("my_game_sessions")
+    api.reject.add("/coordinator/sessions")
     await entry.runtime_data.async_refresh()
     assert hass.states.get(GAMES).state == STATE_UNAVAILABLE
     assert hass.states.get(PLAYER).state == "playing"
